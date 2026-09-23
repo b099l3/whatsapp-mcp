@@ -288,6 +288,21 @@ pub fn call(path: &Path, tool: &str, args: &Value) -> Result<Value> {
     }
 }
 
+pub fn chat_exists(path: &Path, jid_value: &str) -> Result<bool> {
+    if jid_value.len() > 4096 || !jid_value.is_ascii() || !jid_value.contains('@') {
+        return Ok(false);
+    }
+    let db = open(path)?;
+    let table = Table::load(&db, "ZWACHATSESSION")?;
+    let jid = table.required(&["ZCONTACTJID", "ZJID", "ZREMOTEJID"])?;
+    db.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM ZWACHATSESSION WHERE {jid} = ? LIMIT 1)"),
+        [jid_value],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

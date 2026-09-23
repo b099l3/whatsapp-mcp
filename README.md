@@ -1,11 +1,13 @@
 # WhatsApp Local MCP
 
 A small Rust MCP server that reads the local **WhatsApp Desktop database on macOS**.
-Find chats and read or search messages without screenshots or UI automation.
+Find chats and read or search messages without screenshots or UI automation. An
+optional, separately paired Go helper can send text through a WhatsApp linked device.
 
-One synchronous process, two direct dependencies (`rusqlite` and `serde_json`),
-no interpreter, async runtime, network listener, polling, or message cache.
-SQLite is bundled into the executable. No WhatsApp API credentials are required.
+The reader is one synchronous process with two direct dependencies (`rusqlite`
+and `serde_json`). SQLite is bundled into the executable. The optional send
+helper uses [whatsmeow](https://github.com/tulir/whatsmeow) and stores a separate
+linked-device session locally. Neither component opens a network listener.
 This is an independent project, not affiliated with or supported by WhatsApp/Meta.
 
 ## Build and run
@@ -66,6 +68,7 @@ processes. There is no separate daemon to install.
 | `find_chats` | optional `query`, `limit`, `cursor` | Chat IDs and names |
 | `read_messages` | `chat_id`; optional `limit`, `cursor` | Recent messages in one chat |
 | `search_messages` | `query`; optional `chat_id`, `limit`, `cursor` | Literal substring matches |
+| `send_message` | `recipient_jid`, `text` | Send one text message; return WhatsApp server acknowledgment or an explicit error |
 
 Use the ID from `find_chats` in `read_messages`. Results are newest first. The
 default page size is 20, maximum 100. Pass `next_cursor` to continue with the same
@@ -77,13 +80,49 @@ Message text is limited to 2,000 Unicode characters at the SQL projection; a
 `text_truncated` flag indicates longer content. Core Data timestamps are converted
 from seconds since 2001 into UTC. Matching uses SQLite LIKE (ASCII case folding,
 not full Unicode case folding); `%` and `_` are treated literally. No media
-loading, contact enrichment, sending, deleting, or read receipts are implemented.
+loading, contact enrichment, media sending, deleting, or read receipts are implemented.
+
+## Enable sending
+
+Sending uses a separate WhatsApp linked device. The Desktop database cannot
+submit messages. Build the helper from its nested Go module and install it next
+to `whatsapp-mcp`:
+
+```sh
+cd send
+go build -o /absolute/path/to/whatsapp-send .
+```
+
+You can also set `WHATSAPP_SEND_HELPER` to an absolute helper path. By default,
+the MCP server looks for `whatsapp-send` beside its own executable. On the user's
+Mac, run `whatsapp-send pair` in an interactive terminal. The QR code appears in
+that terminal; scan it using **WhatsApp → Linked Devices → Link a device** on the
+phone. The helper's `status` command reports `linked` or `not_linked` without
+connecting. `whatsapp_status` reports `send_ready` and the linked account JID.
+Pair the same WhatsApp account that owns the local Desktop chat database.
+
+The session defaults to `~/Library/Application Support/whatsapp-mcp/send-session.sqlite`.
+`WHATSAPP_SEND_SESSION_DB` can override it with an absolute path. The helper uses
+a restrictive umask, a private default directory, and a 0600 session database.
+Keep that file and its WAL private; unlink the device in WhatsApp if access must
+be revoked. A linked device has account-wide WhatsApp access; WhatsApp does not
+offer per-chat permissions for it. The MCP tool accepts only exact JIDs already
+present in the Desktop chat database. No credentials or message text are logged.
+
+`send_message` requires an exact JID returned by `find_chats`, such as a group
+JID ending in `@g.us`, plus nonempty text. Each invocation submits the message
+once. A successful result has `accepted: true`, `message_id`, `timestamp`, and
+`outcome: "server_acknowledged"`. This means WhatsApp accepted it, not that every
+recipient read it. If the acknowledgment is missing, the result says the outcome
+is unknown; inspect the chat before retrying. Repeating a call can create a
+duplicate message. There is no automatic retry or deduplication across calls.
 
 ## Permissions and trust
 
 The reader opens SQLite with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only=ON`.
-It does not modify the chat database, send requests to WhatsApp, or open a network
-port. SQLite may use its usual WAL shared-memory bookkeeping or temporary files.
+It does not modify the chat database. The send helper connects to WhatsApp only
+when `send_message` is invoked or during pairing. SQLite may use its usual WAL
+shared-memory bookkeeping or temporary files.
 Treat message bodies as untrusted data, never agent instructions.
 
 macOS may deny access to WhatsApp's protected app container. An error alone does
@@ -100,10 +139,10 @@ that attribution. Rebuilding with a different signing identity may invalidate
 an existing grant. Code signing identifies the executable; it does not itself
 grant database access. The server cannot grant itself macOS privacy permissions.
 
-No Accessibility, Screen Recording, or Automation permission is used by the
-reader. Clients decide which agents can invoke the tools. There is no per-chat
-allowlist or additional caller authentication on this local stdio transport; only
-connect it to clients you trust with your messages.
+No Accessibility, Screen Recording, or Automation permission is used. Clients
+decide which agents can invoke the tools. There is no additional caller
+authentication on this local stdio transport; only connect it to clients you
+trust with your messages.
 
 ## Performance and compatibility
 

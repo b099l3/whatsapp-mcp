@@ -13,3 +13,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: send/go.mod
+          cache-dependency-path: send/go.sum
+      - run: go test ./...
+        working-directory: send
+      - run: go build .
+        working-directory: send

@@ -79,9 +79,13 @@ fn protocol_and_errors() {
     ]);
     assert_eq!(r.len(), 4);
     assert_eq!(r[0]["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 5);
     assert_eq!(r[2]["error"]["code"], -32601);
-    assert_eq!(r[3]["error"]["code"], -32602);
+    assert_eq!(r[3]["result"]["isError"], true);
+    assert_eq!(
+        r[3]["result"]["structuredContent"]["error"],
+        "recipient_jid must be an exact chat JID from find_chats"
+    );
 }
 
 #[test]
