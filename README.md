@@ -204,3 +204,29 @@ with `codesign --verify --strict /absolute/path/to/whatsapp-mcp` and compare
 invalidate the grant. Do not replace the signed installed binary if the release
 signing identity is unavailable. Restart and check the real background bridge
 before declaring an update successful.
+
+### Independent macOS launch from a background bridge
+
+When a Node launch agent starts the reader, macOS can attribute container access
+to Node even after the reader has its own Full Disk Access grant. Use the small
+native launcher in `scripts/launch-macos.c` for this case. Install it **beside**
+the existing signed `whatsapp-mcp` executable:
+
+```sh
+clang -Wall -Wextra -Werror -Os scripts/launch-macos.c -o /absolute/install/path/whatsapp-mcp-launch
+```
+
+Configure the bridge's WhatsApp stdio command as the absolute path to
+`whatsapp-mcp-launch` and restart the background bridge. The launcher starts only
+the adjacent `whatsapp-mcp`, passes its arguments and stdio through, forwards
+termination signals, and returns its exit status. It uses macOS's
+`responsibility_spawnattrs_setdisclaim` to establish the reader as an independent
+privacy principal, as used by Chromium for independent helpers. This libSystem
+API is not in the public SDK headers; the launcher resolves it at runtime and
+fails explicitly if it is unavailable. macOS upgrades require a background
+health check.
+
+The launcher grants no access itself: the signed reader still needs the user's
+macOS permission. It does not replace or re-sign the reader, grant Node disk
+access, or alter the privacy database. Keep the reader's signing identity stable
+and verify `scripts/check-executor.py` after a service restart.
