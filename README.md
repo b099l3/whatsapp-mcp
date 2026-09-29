@@ -174,3 +174,33 @@ and pagination while new messages arrive. Do not commit databases, message
 exports, credentials, local signing material, or user-specific configuration.
 
 MIT licensed. See [LICENSE](LICENSE).
+
+### Verify background Executor installations
+
+A terminal `--status` success does **not** prove that a launch agent can read the
+protected container. Test through the deployed HTTP bridge after installation,
+updates, and a background-service restart:
+
+```sh
+python3 scripts/check-executor.py --key-file /absolute/path/to/bridge-key
+```
+
+The default endpoint is `http://127.0.0.1:4320/whatsapp/mcp`. The check uses the
+existing local bearer key, verifies database access and schema, and exercises
+chat/message reads. It prints no keys, contact names, or message contents, and
+never sends a message. A missing grant fails the check even when the status tool
+returns a successful JSON-RPC response containing `accessible: false`.
+
+For a denied dedicated helper, enable its existing **whatsapp-mcp** entry in
+System Settings → Privacy & Security → Full Disk Access, then rerun this check.
+Resolve symlinks when checking the installed path: the privacy entry may identify
+the real executable rather than the path used by the bridge. macOS requires the
+user's approval for this grant; never edit its privacy database or copy protected
+chat data elsewhere to circumvent a denial.
+
+Keep the installed path and code-signing identity stable across releases. Verify
+with `codesign --verify --strict /absolute/path/to/whatsapp-mcp` and compare
+`codesign -d -r-` before replacing a binary. An unsigned or ad-hoc rebuild can
+invalidate the grant. Do not replace the signed installed binary if the release
+signing identity is unavailable. Restart and check the real background bridge
+before declaring an update successful.
