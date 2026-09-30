@@ -146,6 +146,41 @@ trust with your messages.
 
 ## Performance and compatibility
 
+### Display name and dark icon
+
+The MCP advertises the human-readable title **WhatsApp** and the original dark
+macOS app icon in `serverInfo.icons`. The protocol's required version remains
+separate from that display title.
+
+`assets/whatsapp-dark.png` was rendered directly from `/Applications/WhatsApp.app`
+(version 26.37.76) with AppKit's dark appearance using
+`scripts/extract-icon-macos.swift`; it is not a screenshot or a reconstructed
+logo. WhatsApp's icon remains its owner's trademark. Refresh it from the installed
+app with `swift scripts/extract-icon-macos.swift assets/whatsapp-dark.png`, then
+regenerate `assets/whatsapp-dark.data-uri` as a PNG base64 data URI before building.
+
+Executor currently derives provider icons from website domains and does not
+consume MCP icon metadata for its app cards. For a local source installation:
+
+```sh
+python3 scripts/install-executor-branding.py /absolute/path/to/executor/source
+# In that Executor source directory:
+bun run format
+bun run web:build
+```
+
+Restart the local MCP bridge and reload the dashboard. Rename the installed app
+to **WhatsApp** through Executor's app management API. Keep the existing account
+provider identity: changing its source definition's name changes the provider
+hash and can disconnect the saved account. The installer recognizes that legacy
+provider name when displaying the icon. It validates patch targets before writing
+and can be rerun after formatting. Review it when upgrading Executor's UI.
+
+This also updates the HTTP bridge's MCP title and icon without replacing the
+signed reader, so an appearance change cannot invalidate its existing privacy
+grant. A native reader rebuild still needs the same signing identity before
+installation.
+
 Each call opens and closes one read-only connection. The SQLite page-cache target
 is 256 KiB per connection; memory-mapped I/O is disabled. Input lines are limited
 to 64 KiB, page size to 100 rows, and SQLite work is interrupted after about five
