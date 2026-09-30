@@ -148,16 +148,17 @@ trust with your messages.
 
 ### Display name and dark icon
 
-The MCP advertises the human-readable title **WhatsApp** and the original dark
-macOS app icon in `serverInfo.icons`. The protocol's required version remains
+The MCP advertises the human-readable title **WhatsApp** and a standalone green
+WhatsApp logo on a transparent background in `serverInfo.icons`. The protocol's required version remains
 separate from that display title.
 
-`assets/whatsapp-dark.png` was rendered directly from `/Applications/WhatsApp.app`
-(version 26.37.76) with AppKit's dark appearance using
-`scripts/extract-icon-macos.swift`; it is not a screenshot or a reconstructed
-logo. WhatsApp's icon remains its owner's trademark. Refresh it from the installed
-app with `swift scripts/extract-icon-macos.swift assets/whatsapp-dark.png`, then
-regenerate `assets/whatsapp-dark.data-uri` as a PNG base64 data URI before building.
+`assets/whatsapp-dark.svg` contains the original `AppIcon_Assets/Logo` geometry
+extracted from `/Applications/WhatsApp.app/Contents/Resources/Assets.car`
+(version 26.37.76). The white layer is colored WhatsApp green (`#25d366`) and
+rendered as a transparent 128-pixel PNG, without the macOS app tile. It is not a
+screenshot or a reconstructed logo. WhatsApp's logo remains its owner's trademark.
+Refresh the SVG, PNG and data URI with `python3 scripts/extract-logo-macos.py`.
+The extractor stops for review if the current catalog format or logo changes.
 
 Executor currently derives provider icons from website domains and does not
 consume MCP icon metadata for its app cards. For a local source installation:

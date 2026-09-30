@@ -37,7 +37,7 @@ def main():
             old_bridge, "path === '/whatsapp/mcp' ? whatsappServerInfo : " + old_bridge)
     # Validate both patch targets before writing either one.
     (ui.parent / "whatsapp-icon.ts").write_text(
-        "// Original dark icon rendered from the installed WhatsApp macOS app.\n"
+        "// Standalone logo extracted from WhatsApp macOS assets, in WhatsApp green.\n"
         + "export const whatsappIcon = " + json.dumps(icon) + ";\n")
     info = {"name": "whatsapp-local", "title": "WhatsApp", "version": "0.2.0",
             "icons": [{"src": icon, "mimeType": "image/png", "sizes": ["128x128"], "theme": "dark"}]}
