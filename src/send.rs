@@ -19,7 +19,57 @@ fn helper_path() -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
+pub fn enabled() -> bool {
+    cfg!(target_os = "macos") && env::var("WHATSAPP_ENABLE_SEND").as_deref() == Ok("1")
+}
+
+// Use fixed source and pipe data separately. No message text in process arguments.
+fn approve(jid: &str, body: &str) -> Result<(), String> {
+    if !enabled()
+        || !jid.chars().all(|c| c.is_ascii_graphic())
+        || body.chars().count() > 500
+        || body.lines().count() > 12
+        || body.chars().any(|c| {
+            (c.is_control() && c != '\n')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
+        return Err("Sending disabled or text unsuitable for preview".into());
+    }
+    let script = r#"
+ObjC.import('Foundation')
+const bytes = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+const data = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, $.NSUTF8StringEncoding)))
+const app = Application.currentApplication()
+app.includeStandardAdditions = true
+const result = app.displayDialog("Recipient: " + data.jid + "\n\n" + data.text, {
+    withTitle: "WhatsApp to " + data.jid,
+    buttons: ["Cancel", "Send"], defaultButton: "Cancel",
+    cancelButton: "Cancel", givingUpAfter: 60
+})
+result.buttonReturned === "Send" && !result.gaveUp ? "approved" : "denied"
+"#;
+    let mut child = Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Approval unavailable")?;
+    let mut input = child.stdin.take().ok_or("Missing approval input")?;
+    let written = serde_json::to_writer(&mut input, &json!({"jid":jid,"text":body}));
+    drop(input);
+    let output = child.wait_with_output().map_err(|_| "Approval failed")?;
+    if written.is_err() || !output.status.success() || output.stdout != b"approved\n" {
+        return Err("Send cancelled or approval unavailable".into());
+    }
+    Ok(())
+}
+
 pub fn status() -> Value {
+    if !enabled() {
+        return json!({"send_supported":false,"send_ready":false});
+    }
     let helper = match helper_path() {
         Ok(helper) => helper,
         Err(e) => return json!({"send_supported":false,"send_ready":false,"send_error":e}),
@@ -53,6 +103,10 @@ pub fn call(path: &Path, args: &Value) -> Result<Value, String> {
     if !crate::store::chat_exists(path, jid)? {
         return Err("recipient_jid is not an exact JID in the local WhatsApp chats; use find_chats to select it".into());
     }
+    if status()["send_ready"] != true {
+        return Err("Sending disabled or unpaired".into());
+    }
+    approve(jid, body)?;
     let helper = helper_path()?;
     let mut child = Command::new(helper)
         .arg("send")
@@ -73,10 +127,7 @@ pub fn call(path: &Path, args: &Value) -> Result<Value, String> {
         .wait_with_output()
         .map_err(|e| format!("Cannot wait for WhatsApp send helper: {e}"))?;
     if !output.status.success() {
-        return Err(format!(
-            "WhatsApp send helper failed before a result; check chat before retrying: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+        return Err("Send outcome unknown. Check the chat before retrying.".into());
     }
     let response: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
         "WhatsApp send helper returned an invalid result; check chat before retrying".to_string()

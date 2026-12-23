@@ -38,12 +38,12 @@ fn tools() -> Value {
         ),
         (
             "send_message",
-            "Send one text message to an exact local WhatsApp chat JID through a separately linked device. Returns server acknowledgement or an explicit uncertain outcome; inspect the chat before retrying.",
+            "Require local Mac approval to send one text message to an exact local WhatsApp chat JID through a separately linked device. Returns server acknowledgement or an explicit uncertain outcome; inspect the chat before retrying.",
             json!({"recipient_jid":{"type":"string","minLength":1,"maxLength":4096,"description":"Exact group or user JID from find_chats, such as 123@g.us."},"text":{"type":"string","minLength":1,"maxLength":10000}}),
             vec!["recipient_jid", "text"],
         ),
     ];
-    Value::Array(definitions.into_iter().map(|(name, description, mut props, required)| {
+    Value::Array(definitions.into_iter().filter(|d| d.0 != "send_message" || send::enabled()).map(|(name, description, mut props, required)| {
         if name != "whatsapp_status" && name != "send_message" { props.as_object_mut().unwrap().extend(page.as_object().unwrap().clone()); }
         json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
             "annotations":{"readOnlyHint":name != "send_message","destructiveHint":false,"openWorldHint":name == "send_message"}})

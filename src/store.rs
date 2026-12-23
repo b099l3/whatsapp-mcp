@@ -176,6 +176,26 @@ fn rows(db: &Connection, sql: &str, params: Vec<Sql>, limit: usize, key: &str) -
     Ok(result)
 }
 
+// Enforce exclusions before matching, counting or paginating results.
+fn privacy(jid: &str, pk: &str, filters: &mut Vec<String>, params: &mut Vec<Sql>) -> Result<()> {
+    let Some(raw) = std::env::var_os("WHATSAPP_EXCLUDE_JSON") else {
+        return Ok(());
+    };
+    let ids: Vec<String> = serde_json::from_str(raw.to_str().unwrap_or(""))
+        .map_err(|_| "Invalid WHATSAPP_EXCLUDE_JSON")?;
+    for id in ids {
+        let fallback = id.strip_prefix("ZWACHATSESSION:").is_some_and(|v| {
+            v.parse::<i64>().is_ok_and(|n| n.to_string() == v)
+        });
+        if id.trim() != id || !(id.contains('@') || fallback) {
+            return Err("Invalid excluded chat ID".into());
+        }
+        filters.push(format!("(COALESCE({jid}, '') <> ? AND 'ZWACHATSESSION:' || {pk} <> ?)"));
+        params.extend([Sql::Text(id.clone()), Sql::Text(id)]);
+    }
+    Ok(())
+}
+
 fn chats(db: &Connection, args: &Value) -> Result<Value> {
     let t = Table::load(db, "ZWACHATSESSION")?;
     let pk = t.required(&["Z_PK"])?;
@@ -185,6 +205,7 @@ fn chats(db: &Connection, args: &Value) -> Result<Value> {
     let order = format!("COALESCE({date}, 0)");
     let mut filters = Vec::new();
     let mut params = Vec::new();
+    privacy(&jid, &pk, &mut filters, &mut params)?;
     if let Some(q) = string(args, "query", false)? {
         filters.push(format!(
             "({jid} LIKE ? ESCAPE '\\' OR {name} LIKE ? ESCAPE '\\')"
@@ -222,6 +243,8 @@ fn messages(db: &Connection, args: &Value, search: bool) -> Result<Value> {
     let order = format!("COALESCE({date}, 0)");
     let mut filters = Vec::new();
     let mut params = Vec::new();
+    filters.push(format!("{cpk} IS NOT NULL"));
+    privacy(&jid, &cpk, &mut filters, &mut params)?;
     let chat = string(args, "chat_id", !search)?;
     if let Some(chat) = chat {
         if let Some(pk) = chat.strip_prefix("ZWACHATSESSION:") {
@@ -295,9 +318,16 @@ pub fn chat_exists(path: &Path, jid_value: &str) -> Result<bool> {
     let db = open(path)?;
     let table = Table::load(&db, "ZWACHATSESSION")?;
     let jid = table.required(&["ZCONTACTJID", "ZJID", "ZREMOTEJID"])?;
+    let pk = table.required(&["Z_PK"])?;
+    let mut filters = vec![format!("{jid} = ?")];
+    let mut params = vec![Sql::Text(jid_value.to_owned())];
+    privacy(&jid, &pk, &mut filters, &mut params)?;
     db.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM ZWACHATSESSION WHERE {jid} = ? LIMIT 1)"),
-        [jid_value],
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM ZWACHATSESSION{} LIMIT 1)",
+            where_sql(&filters)
+        ),
+        params_from_iter(params),
         |row| row.get(0),
     )
     .map_err(|e| e.to_string())

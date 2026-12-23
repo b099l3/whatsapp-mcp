@@ -10,6 +10,31 @@ helper uses [whatsmeow](https://github.com/tulir/whatsmeow) and stores a separat
 linked-device session locally. Neither component opens a network listener.
 This is an independent project, not affiliated with or supported by WhatsApp/Meta.
 
+## Privacy settings in this fork
+
+The default is on-demand access to all locally synced chats. No polling, upload,
+automatic reply or pairing runs at startup. Your MCP client may forward tool
+results to its model provider. Only connect a trusted client. Keep the stdio
+transport local. Never expose it as an unauthenticated web service.
+
+To exclude chats, set this environment variable on the server process and restart.
+Use exact IDs from find_chats. The examples are placeholders.
+
+```sh
+export WHATSAPP_EXCLUDE_JSON='["123@s.whatsapp.net","456@g.us","ZWACHATSESSION:42"]'
+```
+
+The filter applies to listing, direct reads, search and recipient checks.
+A malformed JSON value blocks those operations. An unset variable allows all
+chats. Verify the configuration after restarting. An exclusion covers the chat,
+not mentions, forwarded copies or the same person's messages in other groups.
+Keep real IDs outside Git. Draft replies in your client without sending.
+For possible outstanding replies, check the newest message's from_me field
+and consider the conversation before assuming a reply is needed.
+
+After building, run `python3 scripts/check-privacy.py target/release/whatsapp-mcp`
+to test the default locks and exclusions with synthetic data only.
+
 ## Build and run
 
 Install stable Rust, then:
@@ -84,6 +109,16 @@ loading, contact enrichment, media sending, deleting, or read receipts are imple
 
 ## Enable sending
 
+Leave this section untouched for read-only use. The MCP server hides and rejects
+send_message and never starts the helper unless running on macOS with
+`WHATSAPP_ENABLE_SEND=1`. Pairing is a separate manual step. Each send also
+requires a local Mac dialog showing the exact recipient ID and text. Cancel is
+the default. Timeout after 60 seconds or missing GUI access blocks delivery.
+Previews are limited to 500 characters, 12 lines and restricted controls.
+These controls apply to the MCP server. Invoking the separate helper directly
+bypasses them, so keep it unpaired until needed and restrict local access.
+
+
 Sending uses a separate WhatsApp linked device. The Desktop database cannot
 submit messages. Build the helper from its nested Go module and install it next
 to `whatsapp-mcp`:
@@ -110,7 +145,7 @@ offer per-chat permissions for it. The MCP tool accepts only exact JIDs already
 present in the Desktop chat database. No credentials or message text are logged.
 
 `send_message` requires an exact JID returned by `find_chats`, such as a group
-JID ending in `@g.us`, plus nonempty text. Each invocation submits the message
+JID ending in `@g.us`, plus nonempty text. Each approved invocation submits the message
 once. A successful result has `accepted: true`, `message_id`, `timestamp`, and
 `outcome: "server_acknowledged"`. This means WhatsApp accepted it, not that every
 recipient read it. If the acknowledgment is missing, the result says the outcome
